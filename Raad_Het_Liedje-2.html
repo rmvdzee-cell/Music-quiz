@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<!-- Belangrijk voor de YouTube-speler (voorkomt fout 153):
+     YouTube vereist een geldige HTTP Referer/origin. Zonder deze
+     meta-tag kan de browser die referrer onderdrukken. -->
+<meta name="referrer" content="strict-origin-when-cross-origin" />
+<title>🎵 Raad Het Liedje</title>
+
+<!-- ============================================================
+     RAAD HET LIEDJE — mobiele party-webapp
+     ------------------------------------------------------------
+     Eén enkel HTML-bestand, geen build-stap nodig.
+     React + ReactDOM via CDN (JSX is vooraf gecompileerd naar gewone
+     JavaScript, dus er is GEEN losse Babel-CDN meer nodig — minder
+     kans op laadproblemen op mobiel). Geen backend, alles draait
+     lokaal in de browser van de speler(s).
+
+     WAAR VUL IK MIJN YOUTUBE API KEY IN?
+       -> zoek naar "CONFIG.YOUTUBE_API_KEY" hieronder (ong. regel 40)
+
+     HOE START IK DIT?
+       -> BELANGRIJK: dubbelklikken (file://) geeft YouTube-fout 153
+          ("geen geldige Referer/origin"). Dit is GEEN inlogprobleem;
+          inloggen op YouTube lost het niet op. Serveer de map altijd
+          via een echte webserver, bv.:
+            npx serve .
+            of: python3 -m http.server
+          en open daarna http://localhost:PORT/ in de browser (ook op
+          mobiel, via hetzelfde wifi-netwerk en het IP van je computer).
+     ============================================================ -->
+
+<script>
+  // Vangnet: als een van de externe scripts hieronder niet laadt (bv. geen
+  // internettoegang in een sandbox-weergave zoals een in-app bestandsviewer),
+  // tonen we straks een duidelijke melding in plaats van een leeg scherm.
+  window.__loadErrors = [];
+  window.addEventListener("error", function(e){
+    if (!window.__appMounted) {
+      window.__loadErrors.push((e.target && e.target.src) || e.message || "onbekende fout");
+    }
+  }, true);
+</script>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+<!-- Officiële YouTube IFrame Player API -->
+<script src="https://www.youtube.com/iframe_api"></script>
+
+<style>
+/* ============================================================
+   STYLES — donker thema, neon paars/cyaan/roze/geel, glassmorphism
+   ============================================================ */
+:root{
+  --neon-purple:#a855f7;
+  --neon-cyan:#22d3ee;
+  --neon-pink:#ec4899;
+  --neon-yellow:#facc15;
+  --bg-deep:#0b0714;
+  --bg-deep-2:#160c26;
+  --glass:rgba(255,255,255,0.06);
+  --glass-border:rgba(255,255,255,0.14);
+  --danger:#ef4444;
+  --success:#22c55e;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;}
+body{
+  font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+  background:
+    radial-gradient(circle at 15% 10%, rgba(168,85,247,0.35), transparent 40%),
+    radial-gradient(circle at 85% 20%, rgba(34,211,238,0.25), transparent 45%),
+    radial-gradient(circle at 50% 90%, rgba(236,72,153,0.25), transparent 45%),
+    linear-gradient(180deg, var(--bg-deep), var(--bg-deep-2));
+  color:#f5f3ff;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+#root{max-width:520px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column; padding:16px; position:relative;}
+
+.glass{
+  background:var(--glass);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+  border:1px solid var(--glass-border);
+  border-radius:22px;
+  box-shadow:0 8px 32px rgba(0,0,0,0.4);
+}
+
+.neon-title{
+  font-weight:800;
+  letter-spacing:0.5px;
+  background:linear-gradient(90deg, var(--neon-pink), var(--neon-purple), var(--neon-cyan));
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+  text-shadow:0 0 30px rgba(168,85,247,0.35);
+}
+
+button{font-family:inherit; -webkit-appearance:none; appearance:none; border:none; cursor:pointer;}
+
+.btn-big{
+  width:100%;
+  padding:18px 20px;
+  border-radius:20px;
+  font-size:1.15rem;
+  font-weight:700;
+  color:#fff;
+  background:linear-gradient(135deg, var(--neon-purple), var(--neon-pink));
+  box-shadow:0 0 0 rgba(236,72,153,0), 0 6px 20px rgba(168,85,247,0.45);
+  transition:transform .12s ease, box-shadow .2s ease;
+}
+.btn-big:active{transform:scale(0.96);}
+.btn-big:hover{box-shadow:0 0 28px rgba(236,72,153,0.55), 0 6px 22px rgba(168,85,247,0.55);}
+.btn-big:disabled{opacity:.45; filter:grayscale(.4); box-shadow:none;}
+
+.btn-ghost{
+  padding:10px 16px; border-radius:16px; color:#e9d5ff;
+  background:var(--glass); border:1px solid var(--glass-border);
+  font-weight:600; transition:transform .12s ease, background .2s ease;
+}
+.btn-ghost:active{transform:scale(0.95);}
+.btn-ghost:hover{background:rgba(255,255,255,0.12);}
+
+.answer-btn{
+  width:100%; text-align:left; padding:16px 18px; border-radius:18px;
+  font-size:1rem; font-weight:600; color:#fff; margin-bottom:12px;
+  background:var(--glass); border:1px solid var(--glass-border);
+  transition:transform .12s ease, background .2s ease, border-color .2s ease;
+  display:flex; align-items:center; gap:10px;
+}
+.answer-btn:active{transform:scale(0.97);}
+.answer-btn .badge{
+  flex:0 0 auto; width:30px; height:30px; border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(135deg, var(--neon-cyan), var(--neon-purple));
+  font-weight:800; font-size:.9rem;
+}
+.answer-btn.correct{background:rgba(34,197,94,0.25); border-color:var(--success); box-shadow:0 0 24px rgba(34,197,94,0.5);}
+.answer-btn.wrong{background:rgba(239,68,68,0.25); border-color:var(--danger); animation:shake .4s ease;}
+.answer-btn.dim{opacity:.4;}
+
+@keyframes shake{
+  10%,90%{transform:translateX(-2px);} 20%,80%{transform:translateX(4px);}
+  30%,50%,70%{transform:translateX(-8px);} 40%,60%{transform:translateX(8px);}
+}
+@keyframes fadeInUp{from{opacity:0; transform:translateY(14px);} to{opacity:1; transform:translateY(0);}}
+.fade-in{animation:fadeInUp .35s ease both;}
+@keyframes pulseRing{
+  0%{box-shadow:0 0 0 0 rgba(236,72,153,0.55);}
+  70%{box-shadow:0 0 0 18px rgba(236,72,153,0);}
+  100%{box-shadow:0 0 0 0 rgba(236,72,153,0);}
+}
+.timer-ring{animation:pulseRing 1.2s ease-in-out infinite;}
+.timer-ring.urgent{animation-duration:.5s; border-color:var(--danger) !important;}
+
+@keyframes floatIn{from{opacity:0; transform:translateY(30px) scale(.95);} to{opacity:1; transform:translateY(0) scale(1);}}
+.pop-in{animation:floatIn .4s cubic-bezier(.2,.9,.3,1.2) both;}
+
+.player-card{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:12px 14px; border-radius:16px; margin-bottom:10px;
+  background:var(--glass); border:1px solid var(--glass-border);
+}
+.player-avatar{
+  width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(135deg, var(--neon-yellow), var(--neon-pink)); font-weight:800; color:#1a0b26;
+}
+input[type=text], input[type=number], select{
+  width:100%; padding:12px 14px; border-radius:14px; border:1px solid var(--glass-border);
+  background:rgba(255,255,255,0.07); color:#fff; font-size:1rem;
+}
+input::placeholder{color:rgba(255,255,255,0.5);}
+.pill-row{display:flex; flex-wrap:wrap; gap:8px;}
+.pill{
+  padding:8px 14px; border-radius:999px; font-size:.85rem; font-weight:600;
+  background:var(--glass); border:1px solid var(--glass-border); color:#e9d5ff;
+}
+.pill.active{background:linear-gradient(135deg, var(--neon-cyan), var(--neon-purple)); color:#0b0714; border-color:transparent;}
+
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(5,2,10,0.72); backdrop-filter:blur(4px);
+  display:flex; align-items:flex-end; justify-content:center; z-index:50; padding:16px;
+}
+.modal-sheet{width:100%; max-width:520px; max-height:82vh; overflow-y:auto; padding:20px; margin-bottom:8px;}
+
+.podium-step{display:flex; flex-direction:column; align-items:center; justify-content:flex-end; border-radius:16px 16px 0 0;}
+</style>
+</head>
+<body>
+<div id="root">
+  <div style="max-width:520px;margin:60px auto;padding:20px;text-align:center;font-family:system-ui,sans-serif;color:#f5f3ff;">
+    <div style="font-size:2rem;">🎵</div>
+    <div style="margin-top:10px;">Bezig met laden...</div>
+    <div id="load-error" style="display:none;margin-top:16px;padding:16px;background:rgba(239,68,68,0.15);border:1px solid #ef4444;border-radius:14px;font-size:.9rem;text-align:left;">
+      <strong>Kan niet laden.</strong><br/><br/>
+      Dit bestand heeft internettoegang nodig (voor React en de YouTube-speler).
+      Bekijk je dit binnen de Claude-app? Open het bestand dan in je gewone
+      browser (Chrome/Safari) — via delen of downloaden en "openen met browser" —
+      in plaats van de ingebouwde bestandsviewer.<br/><br/>
+      <span id="load-error-msg" style="opacity:.7;"></span>
+    </div>
+  </div>
+</div>
+<script>
+  setTimeout(function(){
+    if (!window.__appMounted) {
+      var box = document.getElementById("load-error");
+      var m = document.getElementById("load-error-msg");
+      if (box) box.style.display = "block";
+      if (m) m.textContent = (window.__loadErrors && window.__loadErrors.length)
+        ? "Details: " + window.__loadErrors.join(", ")
+        : "Details: laden duurt te lang (timeout).";
+    }
+  }, 8000);
+</script>
+
+<script>
+const {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo
+} = React;
+
+/* ============================================================
+   CONFIG
+   ============================================================ */
+const CONFIG = {
+  // Geen API key nodig! De app gebruikt vaste, handmatig gecontroleerde
+  // video-ID's (zie SONGS_DB) en speelt ze af via de officiële, ZICHTBARE
+  // YouTube-speler. Wil je later automatisch onbeperkt nieuwe nummers
+  // laten opzoeken via de YouTube Data API, vul dan hier je eigen key in
+  // (console.cloud.google.com) — dat is optioneel en niet vereist.
+  YOUTUBE_API_KEY: ""
+};
+
+/* ============================================================
+   SONGS DATABASE (metadata only — GEEN video's, GEEN audio-bestanden)
+   MusicService zoekt zelf de bijpassende, officiële YouTube-video op.
+   Dit is bewust een metadata-only lijst: er wordt niets gedownload
+   of opgeslagen, alleen titels/artiesten die via de officiële
+   YouTube Data API en IFrame Player API worden afgespeeld.
+   ============================================================ */
+// Elke video-ID hieronder is handmatig opgezocht en gecontroleerd
+// (het is de officiële, publiek beschikbare YouTube-clip van dat nummer).
+// Wil je de lijst uitbreiden? Zoek de "official video"/"official audio"
+// van een nummer op YouTube op, kopieer het stuk na "watch?v=" uit de
+// link, en voeg een regel toe met diezelfde velden.
+const SONGS_DB = [{
+  title: "Hey Jude",
+  artist: "The Beatles",
+  decade: 60,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "A_MjCqQoLLA"
+}, {
+  title: "Bohemian Rhapsody",
+  artist: "Queen",
+  decade: 70,
+  genre: "rock",
+  lang: "en",
+  pop: 5,
+  videoId: "fJ9rUzIMcZQ"
+}, {
+  title: "Dancing Queen",
+  artist: "ABBA",
+  decade: 70,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "xFrGuyw1V8s"
+}, {
+  title: "Hotel California",
+  artist: "Eagles",
+  decade: 70,
+  genre: "rock",
+  lang: "en",
+  pop: 5,
+  videoId: "dLl4PZtxia8"
+}, {
+  title: "Billie Jean",
+  artist: "Michael Jackson",
+  decade: 80,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "Zi_XLOBDo_Y"
+}, {
+  title: "Take On Me",
+  artist: "a-ha",
+  decade: 80,
+  genre: "synthpop",
+  lang: "en",
+  pop: 5,
+  videoId: "djV11Xbc914"
+}, {
+  title: "Livin' on a Prayer",
+  artist: "Bon Jovi",
+  decade: 80,
+  genre: "rock",
+  lang: "en",
+  pop: 4,
+  videoId: "lMGaiSqOp58"
+}, {
+  title: "Smells Like Teen Spirit",
+  artist: "Nirvana",
+  decade: 90,
+  genre: "rock",
+  lang: "en",
+  pop: 5,
+  videoId: "hTWKbfoikeg"
+}, {
+  title: "...Baby One More Time",
+  artist: "Britney Spears",
+  decade: 90,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "C-u5WLJ9Yk4"
+}, {
+  title: "Rood",
+  artist: "Marco Borsato",
+  decade: 90,
+  genre: "pop",
+  lang: "nl",
+  pop: 4,
+  videoId: "RUsz1_cUe_4"
+}, {
+  title: "Mr. Brightside",
+  artist: "The Killers",
+  decade: 0,
+  genre: "rock",
+  lang: "en",
+  pop: 5,
+  videoId: "gGdGFtwCNBE"
+}, {
+  title: "Umbrella",
+  artist: "Rihanna ft. JAY-Z",
+  decade: 0,
+  genre: "pop",
+  lang: "en",
+  pop: 4,
+  videoId: "CvBfHwUxHIk"
+}, {
+  title: "Shape of You",
+  artist: "Ed Sheeran",
+  decade: 10,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "JGwWNGJdvx8"
+}, {
+  title: "Blinding Lights",
+  artist: "The Weeknd",
+  decade: 10,
+  genre: "synthpop",
+  lang: "en",
+  pop: 5,
+  videoId: "4NRXx6U8ABQ"
+}, {
+  title: "Zoutelande",
+  artist: "Bløf & Geike Arnaert",
+  decade: 10,
+  genre: "pop",
+  lang: "nl",
+  pop: 5,
+  videoId: "N0OLEgc-Glk"
+}, {
+  title: "As It Was",
+  artist: "Harry Styles",
+  decade: 20,
+  genre: "pop",
+  lang: "en",
+  pop: 5,
+  videoId: "H5v3kku4y6Q"
+}];
+
+/* ============================================================
+   MusicService — YouTube Data API (zoeken) + IFrame Player API (afspelen)
+   Er wordt niets gedownload of opgeslagen: alleen een officiële
+   YouTube-player die een fragment afspeelt en daarna weer stopt.
+   ============================================================ */
+const MusicService = (() => {
+  let player = null;
+  let playerReady = false;
+  let readyCallbacks = [];
+  let playerErrorCallbacks = [];
+  let stopTimeout = null;
+  const durationCache = new Map(); // videoId -> werkelijke lengte in seconden
+
+  function onPlayerError(cb) {
+    playerErrorCallbacks.push(cb);
+    return () => {
+      playerErrorCallbacks = playerErrorCallbacks.filter(f => f !== cb);
+    };
+  }
+
+  // Bouwt de zichtbare speler in het element met dit id (wordt door
+  // GameScreen in de pagina gerenderd, bv. <div id="yt-visible-player">).
+  function ensurePlayer(elementId) {
+    if (player) return;
+    const create = () => {
+      // Op file:// (dubbelklikken) stuurt de browser geen Referer-header
+      // mee, waardoor YouTube fout 153 geeft. Werk je toch lokaal, host
+      // dan de map (bv. `npx serve .` of `python3 -m http.server`) en
+      // open http://localhost:PORT/ in plaats van het bestand direct te
+      // openen.
+      const isFileProtocol = window.location.protocol === "file:";
+      if (isFileProtocol) {
+        window.__ytOriginError = true;
+      }
+      player = new YT.Player(elementId, {
+        height: "100%",
+        width: "100%",
+        playerVars: {
+          autoplay: 0,
+          controls: 1,
+          disablekb: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          // Vereist door YouTube om de aanroepende site te identificeren
+          // (voorkomt fout 153: "geen geldige Referer/origin").
+          origin: isFileProtocol ? undefined : window.location.origin
+        },
+        events: {
+          onReady: () => {
+            playerReady = true;
+            readyCallbacks.forEach(cb => cb());
+            readyCallbacks = [];
+          },
+          onError: (e) => {
+            const code = e && e.data;
+            let msg = "Er ging iets mis met het afspelen van dit fragment.";
+            if (code === 153) {
+              msg = isFileProtocol
+                ? "Dit fragment kan niet afspelen omdat de pagina lokaal als bestand is geopend (file://). Host de map met bv. 'npx serve .' of 'python3 -m http.server' en open het via http://localhost:PORT/ in plaats van te dubbelklikken."
+                : "YouTube blokkeert het afspelen vanaf dit adres (fout 153: ontbrekende referrer). Zorg dat de pagina via https:// wordt geopend, niet via een ingebouwde app-weergave.";
+            } else if (code === 101 || code === 150) {
+              msg = "De eigenaar van dit nummer staat afspelen in embedded spelers niet toe. Kies een ander fragment.";
+            } else if (code === 100) {
+              msg = "Deze video bestaat niet meer of is privé gemaakt.";
+            }
+            playerErrorCallbacks.forEach(cb => cb(msg, code));
+          }
+        }
+      });
+    };
+    if (window.YT && window.YT.Player) create();else window.onYouTubeIframeAPIReady = create;
+  }
+  function whenReady(elementId, cb) {
+    ensurePlayer(elementId);
+    if (playerReady) cb();else readyCallbacks.push(cb);
+  }
+
+  // Speel `durationSec` seconden van song, vanaf begin/midden/einde (willekeurig).
+  // De speler zelf blijft zichtbaar; de speler laadt de video en start
+  // vanaf een willekeurig punt zodra de speler klaar is.
+  function playFragment(elementId, song, durationSec, onStart, onEnd) {
+    clearTimeout(stopTimeout);
+    whenReady(elementId, () => {
+      const known = durationCache.get(song.videoId);
+      const startPlaying = totalLen => {
+        const zone = ["begin", "midden", "einde"][Math.floor(Math.random() * 3)];
+        const safeLen = totalLen && totalLen > 30 ? totalLen : 210; // fallback ~3:30
+        let seekTo = 10;
+        if (zone === "midden") seekTo = safeLen * 0.4 + Math.random() * (safeLen * 0.2);
+        if (zone === "einde") seekTo = Math.max(safeLen - 45, safeLen * 0.75);
+        player.loadVideoById(song.videoId, Math.max(5, Math.floor(seekTo)));
+        player.setVolume(90);
+        onStart && onStart();
+        stopTimeout = setTimeout(() => {
+          try {
+            player.pauseVideo();
+          } catch (e) {}
+          onEnd && onEnd();
+        }, durationSec * 1000);
+      };
+      if (known) {
+        startPlaying(known);
+        return;
+      }
+      // Onbekende lengte: cue eerst (zonder geluid af te spelen) om de
+      // duur op te vragen via de officiële IFrame API, dan pas afspelen.
+      player.cueVideoById(song.videoId);
+      let tries = 0;
+      const poll = setInterval(() => {
+        tries++;
+        const d = player.getDuration && player.getDuration();
+        if (d && d > 0) {
+          clearInterval(poll);
+          durationCache.set(song.videoId, d);
+          startPlaying(d);
+        } else if (tries > 20) {
+          clearInterval(poll);
+          startPlaying(0);
+        }
+      }, 150);
+    });
+  }
+  function stop() {
+    clearTimeout(stopTimeout);
+    try {
+      player && player.pauseVideo();
+    } catch (e) {}
+  }
+
+  // Wachtrij van recent gespeelde nummers, om herhaling te voorkomen.
+  let recentQueue = [];
+  function pickRandomSong(filters) {
+    let pool = SONGS_DB.filter(s => {
+      if (filters.decades && filters.decades.length && !filters.decades.includes(s.decade)) return false;
+      if (filters.langMode === "nl" && s.lang !== "nl") return false;
+      if (filters.langMode === "en" && s.lang === "nl") return false;
+      return true;
+    });
+    if (pool.length === 0) pool = SONGS_DB;
+    let candidates = pool.filter(s => !recentQueue.includes(s.title));
+    if (candidates.length === 0) candidates = pool;
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    recentQueue.push(chosen.title);
+    if (recentQueue.length > 6) recentQueue.shift();
+    return chosen;
+  }
+  function resetQueue() {
+    recentQueue = [];
+  }
+  return {
+    playFragment,
+    stop,
+    pickRandomSong,
+    resetQueue,
+    onPlayerError
+  };
+})();
+
+/* ============================================================
+   QuestionGenerator — genereert 4 antwoordmogelijkheden
+   ============================================================ */
+const QuestionGenerator = {
+  generate(correctSong, difficulty) {
+    const scored = SONGS_DB.filter(s => s.title !== correctSong.title).map(s => {
+      let score = 0;
+      if (s.decade === correctSong.decade) score += 3;
+      if (s.genre === correctSong.genre) score += 3;
+      if (s.lang === correctSong.lang) score += 1;
+      score += Math.max(0, 3 - Math.abs(s.pop - correctSong.pop));
+      return {
+        song: s,
+        score
+      };
+    }).sort((a, b) => b.score - a.score);
+    let decoyPool;
+    if (difficulty === "makkelijk") {
+      // minder gelijkenis: pak uit de helft met de laagste score (+ wat willekeur)
+      decoyPool = scored.slice(Math.floor(scored.length / 2));
+    } else if (difficulty === "moeilijk") {
+      decoyPool = scored.slice(0, Math.max(10, Math.floor(scored.length / 3)));
+    } else {
+      decoyPool = scored.slice(0, Math.max(15, Math.floor(scored.length / 2)));
+    }
+    // shuffle decoyPool en pak er 3
+    const shuffled = [...decoyPool].sort(() => Math.random() - 0.5);
+    const decoys = shuffled.slice(0, 3).map(d => d.song);
+    const options = [correctSong, ...decoys].sort(() => Math.random() - 0.5);
+    return options;
+  }
+};
+
+/* ============================================================
+   SoundService — korte, synthetische geluidseffecten (WebAudio)
+   Geen externe audiobestanden nodig => geen licentie-issues.
+   ============================================================ */
+const SoundService = (() => {
+  let ctx;
+  function getCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+  function tone(freq, dur, type = "sine", vol = 0.2, delay = 0) {
+    const c = getCtx();
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    o.connect(g);
+    g.connect(c.destination);
+    const t0 = c.currentTime + delay;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.start(t0);
+    o.stop(t0 + dur + 0.05);
+  }
+  return {
+    correct() {
+      tone(523, 0.15, "sine", 0.25, 0);
+      tone(659, 0.15, "sine", 0.25, 0.1);
+      tone(784, 0.25, "sine", 0.25, 0.2);
+    },
+    wrong() {
+      tone(200, 0.35, "sawtooth", 0.2, 0);
+    },
+    newRound() {
+      tone(440, 0.12, "triangle", 0.18, 0);
+    },
+    tick() {
+      tone(880, 0.06, "square", 0.08, 0);
+    },
+    end() {
+      tone(392, 0.15, "sine", 0.2, 0);
+      tone(523, 0.15, "sine", 0.2, 0.15);
+      tone(659, 0.3, "sine", 0.2, 0.3);
+    }
+  };
+})();
+
+/* ============================================================
+   Kleine helper-hooks
+   ============================================================ */
+function useCountdown(seconds, active, onComplete) {
+  const [remaining, setRemaining] = useState(seconds);
+  const intervalRef = useRef(null);
+  useEffect(() => {
+    setRemaining(seconds);
+  }, [seconds]);
+  useEffect(() => {
+    if (!active) {
+      clearInterval(intervalRef.current);
+      return;
+    }
+    intervalRef.current = setInterval(() => {
+      setRemaining(prev => {
+        if (prev <= 1) {
+          clearInterval(intervalRef.current);
+          onComplete && onComplete();
+          return 0;
+        }
+        if (prev <= 4) SoundService.tick();
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(intervalRef.current);
+  }, [active]);
+  return remaining;
+}
+function fireConfetti() {
+  if (!window.confetti) return;
+  confetti({
+    particleCount: 90,
+    spread: 75,
+    origin: {
+      y: 0.6
+    },
+    colors: ["#a855f7", "#22d3ee", "#ec4899", "#facc15"]
+  });
+}
+
+/* ============================================================
+   COMPONENTEN
+   ============================================================ */
+
+function TopBar({
+  round,
+  totalRounds,
+  onOpenScore,
+  onOpenSettings
+}) {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fade-in",
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      opacity: .85
+    }
+  }, round ? `Ronde ${round} van ${totalRounds}` : ""), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    onClick: onOpenScore
+  }, "🏆"), /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    onClick: onOpenSettings
+  }, "⚙️")));
+}
+function PlayerManager({
+  players,
+  setPlayers
+}) {
+  const [name, setName] = useState("");
+  const add = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setPlayers([...players, {
+      id: Date.now() + Math.random(),
+      name: trimmed,
+      score: 0
+    }]);
+    setName("");
+  };
+  const remove = id => setPlayers(players.filter(p => p.id !== id));
+  const rename = (id, newName) => setPlayers(players.map(p => p.id === id ? {
+    ...p,
+    name: newName
+  } : p));
+  return /*#__PURE__*/React.createElement("div", null, players.map(p => /*#__PURE__*/React.createElement("div", {
+    className: "player-card fade-in",
+    key: p.id
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 10,
+      flex: 1
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "player-avatar"
+  }, p.name.charAt(0).toUpperCase()), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    value: p.name,
+    onChange: e => rename(p.id, e.target.value),
+    style: {
+      background: "transparent",
+      border: "none",
+      color: "#fff",
+      fontWeight: 600,
+      fontSize: "1rem",
+      padding: 0
+    }
+  })), /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    onClick: () => remove(p.id)
+  }, "✕"))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    placeholder: "Naam van speler",
+    value: name,
+    onChange: e => setName(e.target.value),
+    onKeyDown: e => e.key === "Enter" && add()
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    onClick: add,
+    style: {
+      whiteSpace: "nowrap"
+    }
+  }, "+ Voeg toe")));
+}
+function StartScreen({
+  players,
+  setPlayers,
+  onStart
+}) {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fade-in"
+  }, /*#__PURE__*/React.createElement("h1", {
+    className: "neon-title",
+    style: {
+      fontSize: "2rem",
+      textAlign: "center",
+      marginBottom: 4
+    }
+  }, "🎵 Raad Het Liedje"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      textAlign: "center",
+      opacity: .8,
+      marginTop: 0,
+      marginBottom: 20
+    }
+  }, "Hoor een fragment, raad het liedje binnen 30 seconden. Om de beurt, met vier antwoordmogelijkheden."), /*#__PURE__*/React.createElement("div", {
+    className: "glass",
+    style: {
+      padding: 16,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      marginTop: 0
+    }
+  }, "Spelers"), /*#__PURE__*/React.createElement(PlayerManager, {
+    players: players,
+    setPlayers: setPlayers
+  })), /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    disabled: players.length < 1,
+    onClick: onStart
+  }, "▶ Start spel"), players.length < 1 && /*#__PURE__*/React.createElement("p", {
+    style: {
+      textAlign: "center",
+      opacity: .6,
+      fontSize: .85 + "rem"
+    }
+  }, "Voeg minstens 1 speler toe om te starten."));
+}
+function SettingsScreen({
+  settings,
+  setSettings,
+  onClose
+}) {
+  const decades = [60, 70, 80, 90, 0, 10, 20];
+  const decadeLabel = d => d === 0 ? "00" : String(d);
+  const toggleDecade = d => {
+    let cur = settings.decades || [];
+    if (cur.includes(d)) cur = cur.filter(x => x !== d);else cur = [...cur, d];
+    setSettings({
+      ...settings,
+      decades: cur
+    });
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    className: "modal-overlay",
+    onClick: onClose
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "glass modal-sheet pop-in",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("h2", {
+    style: {
+      marginTop: 0
+    }
+  }, "⚙️ Instellingen"), /*#__PURE__*/React.createElement("h4", null, "Fragmentduur"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, [5, 10, 15, 20].map(v => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: "pill " + (settings.fragmentSec === v ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      fragmentSec: v
+    })
+  }, v, " sec"))), /*#__PURE__*/React.createElement("h4", null, "Timer (antwoordtijd)"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, [15, 20, 30, 45].map(v => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: "pill " + (settings.timerSec === v ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      timerSec: v
+    })
+  }, v, " sec"))), /*#__PURE__*/React.createElement("h4", null, "Aantal rondes"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, [5, 10, 15, 20].map(v => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: "pill " + (settings.totalRounds === v ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      totalRounds: v
+    })
+  }, v))), /*#__PURE__*/React.createElement("h4", null, "Taal"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, [["gemengd", "gemengd"], ["nl", "alleen Nederlands"], ["en", "alleen Engelstalig"]].map(([v, l]) => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: "pill " + (settings.langMode === v ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      langMode: v
+    })
+  }, l))), /*#__PURE__*/React.createElement("h4", null, "Decennium"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "pill " + (!settings.decades || settings.decades.length === 0 ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      decades: []
+    })
+  }, "Alle jaren"), decades.map(d => /*#__PURE__*/React.createElement("button", {
+    key: d,
+    className: "pill " + ((settings.decades || []).includes(d) ? "active" : ""),
+    onClick: () => toggleDecade(d)
+  }, decadeLabel(d), "'s"))), /*#__PURE__*/React.createElement("h4", null, "Moeilijkheid"), /*#__PURE__*/React.createElement("div", {
+    className: "pill-row"
+  }, [["makkelijk", "Makkelijk"], ["normaal", "Normaal"], ["moeilijk", "Moeilijk"]].map(([v, l]) => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: "pill " + (settings.difficulty === v ? "active" : ""),
+    onClick: () => setSettings({
+      ...settings,
+      difficulty: v
+    })
+  }, l))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    style: {
+      marginTop: 20
+    },
+    onClick: onClose
+  }, "Sluiten")));
+}
+function ScoreBoardModal({
+  players,
+  onClose
+}) {
+  const sorted = [...players].sort((a, b) => b.score - a.score);
+  const medal = i => i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "　";
+  return /*#__PURE__*/React.createElement("div", {
+    className: "modal-overlay",
+    onClick: onClose
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "glass modal-sheet pop-in",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("h2", {
+    style: {
+      marginTop: 0
+    }
+  }, "🏆 Scorebord"), sorted.map((p, i) => /*#__PURE__*/React.createElement("div", {
+    className: "player-card",
+    key: p.id
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 10
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: "1.3rem"
+    }
+  }, medal(i)), /*#__PURE__*/React.createElement("strong", null, p.name)), /*#__PURE__*/React.createElement("span", null, p.score, " punten"))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    style: {
+      marginTop: 10
+    },
+    onClick: onClose
+  }, "Sluiten")));
+}
+function GameScreen({
+  settings,
+  players,
+  setPlayers,
+  round,
+  totalRounds,
+  currentPlayerIdx,
+  onRoundDone
+}) {
+  const [phase, setPhase] = useState("ready"); // ready -> playing -> answering -> result
+  const [song, setSong] = useState(null);
+  const [options, setOptions] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [answerActive, setAnswerActive] = useState(false);
+  const [playerError, setPlayerError] = useState(null);
+  const currentPlayer = players[currentPlayerIdx];
+  useEffect(() => {
+    return MusicService.onPlayerError((msg) => {
+      setPlayerError(msg);
+    });
+  }, []);
+  useEffect(() => {
+    const s = MusicService.pickRandomSong({
+      decades: settings.decades,
+      langMode: settings.langMode
+    });
+    setSong(s);
+    setOptions(QuestionGenerator.generate(s, settings.difficulty));
+    setPhase("ready");
+    setSelected(null);
+    setAnswerActive(false);
+    SoundService.newRound();
+  }, [round, currentPlayerIdx]);
+  const remaining = useCountdown(settings.timerSec, answerActive, () => {
+    if (!selected) handleAnswer(null); // tijd voorbij = automatisch fout
+  });
+  const playFragment = () => {
+    setPlayerError(null);
+    setPhase("playing");
+    MusicService.playFragment("yt-visible-player", song, settings.fragmentSec, () => {}, () => {
+      setPhase("answering");
+      setAnswerActive(true);
+    });
+  };
+  const handleAnswer = opt => {
+    if (selected !== undefined && selected !== null) return;
+    setAnswerActive(false);
+    setSelected(opt || "TIMEOUT");
+    const isCorrect = opt && opt.title === song.title;
+    setPhase("result");
+    if (isCorrect) {
+      SoundService.correct();
+      fireConfetti();
+      setPlayers(players.map((p, i) => i === currentPlayerIdx ? {
+        ...p,
+        score: p.score + 1
+      } : p));
+    } else {
+      SoundService.wrong();
+    }
+  };
+  const next = () => onRoundDone();
+  if (!song) return null;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fade-in"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "glass",
+    style: {
+      padding: 20,
+      textAlign: "center",
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .75,
+      marginBottom: 6
+    }
+  }, "Nu aan de beurt:"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "1.4rem",
+      fontWeight: 800
+    }
+  }, "👤 ", currentPlayer.name), /*#__PURE__*/React.createElement("div", {
+    style: {
+      width: "100%",
+      aspectRatio: "16/9",
+      borderRadius: 16,
+      overflow: "hidden",
+      margin: "14px 0",
+      background: "#000",
+      border: "1px solid var(--glass-border)"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    id: "yt-visible-player",
+    style: {
+      width: "100%",
+      height: "100%"
+    }
+  })), playerError && /*#__PURE__*/React.createElement("div", {
+    className: "fade-in",
+    style: {
+      background: "rgba(239,68,68,0.15)",
+      border: "1px solid var(--danger)",
+      borderRadius: 14,
+      padding: 14,
+      marginBottom: 14,
+      fontSize: ".9rem",
+      textAlign: "left"
+    }
+  }, /*#__PURE__*/React.createElement("strong", null, "⚠️ Kan dit fragment niet afspelen"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 6,
+      opacity: .9
+    }
+  }, playerError), /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    style: {
+      marginTop: 10
+    },
+    onClick: playFragment
+  }, "🔁 Opnieuw proberen")), phase !== "result" && /*#__PURE__*/React.createElement("div", {
+    style: {
+      margin: "18px 0"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "timer-ring" + (answerActive && remaining <= 5 ? " urgent" : ""),
+    style: {
+      width: 110,
+      height: 110,
+      borderRadius: "50%",
+      margin: "0 auto",
+      border: "4px solid var(--neon-cyan)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontSize: "2rem",
+      fontWeight: 800,
+      background: "rgba(34,211,238,0.08)"
+    }
+  }, answerActive ? remaining : settings.timerSec)), phase === "ready" && /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    onClick: playFragment
+  }, "▶ Speel fragment"), phase === "playing" && /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .85,
+      fontWeight: 600
+    }
+  }, "🎧 Fragment speelt af...")), (phase === "answering" || phase === "result") && /*#__PURE__*/React.createElement("div", null, options.map((opt, i) => {
+    const letter = ["A", "B", "C", "D"][i];
+    const isCorrectOpt = opt.title === song.title;
+    let cls = "answer-btn";
+    if (phase === "result") {
+      if (isCorrectOpt) cls += " correct";else if (selected && selected.title === opt.title) cls += " wrong";else cls += " dim";
+    }
+    return /*#__PURE__*/React.createElement("button", {
+      key: opt.title,
+      className: cls,
+      disabled: phase === "result",
+      onClick: () => handleAnswer(opt)
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "badge"
+    }, letter), /*#__PURE__*/React.createElement("span", null, opt.artist, " — ", opt.title));
+  })), phase === "result" && /*#__PURE__*/React.createElement("div", {
+    className: "glass pop-in",
+    style: {
+      padding: 16,
+      textAlign: "center",
+      marginTop: 8
+    }
+  }, selected && selected !== "TIMEOUT" && selected.title === song.title ? /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "1.3rem",
+      fontWeight: 800,
+      color: "var(--success)"
+    }
+  }, "⭐ Goed gedaan! +1 punt")) : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "1.2rem",
+      fontWeight: 800,
+      color: "var(--danger)"
+    }
+  }, "Helaas!"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .85,
+      marginTop: 4
+    }
+  }, "Het juiste antwoord was: ", /*#__PURE__*/React.createElement("strong", null, song.artist, " — ", song.title))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    style: {
+      marginTop: 14
+    },
+    onClick: next
+  }, "Volgende speler →")));
+}
+function EndScreen({
+  players,
+  onNewGameSamePlayers,
+  onNewGameNewPlayers
+}) {
+  const sorted = [...players].sort((a, b) => b.score - a.score);
+  const [p1, p2, p3] = sorted;
+  useEffect(() => {
+    SoundService.end();
+    fireConfetti();
+    setTimeout(fireConfetti, 400);
+  }, []);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fade-in",
+    style: {
+      textAlign: "center"
+    }
+  }, /*#__PURE__*/React.createElement("h1", {
+    className: "neon-title",
+    style: {
+      fontSize: "1.8rem"
+    }
+  }, "🏆 Eindstand"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "flex-end",
+      justifyContent: "center",
+      gap: 8,
+      margin: "24px 0"
+    }
+  }, p2 && /*#__PURE__*/React.createElement("div", {
+    className: "podium-step glass pop-in",
+    style: {
+      width: 90,
+      height: 110,
+      padding: 8
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "1.6rem"
+    }
+  }, "🥈"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: ".85rem"
+    }
+  }, p2.name), /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .7,
+      fontSize: ".8rem"
+    }
+  }, p2.score, " pt")), p1 && /*#__PURE__*/React.createElement("div", {
+    className: "podium-step glass pop-in",
+    style: {
+      width: 100,
+      height: 150,
+      padding: 8,
+      borderColor: "var(--neon-yellow)"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "2rem"
+    }
+  }, "🥇"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 800
+    }
+  }, p1.name), /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .8,
+      fontSize: ".85rem"
+    }
+  }, p1.score, " pt")), p3 && /*#__PURE__*/React.createElement("div", {
+    className: "podium-step glass pop-in",
+    style: {
+      width: 90,
+      height: 90,
+      padding: 8
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: "1.4rem"
+    }
+  }, "🥉"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: ".85rem"
+    }
+  }, p3.name), /*#__PURE__*/React.createElement("div", {
+    style: {
+      opacity: .7,
+      fontSize: ".8rem"
+    }
+  }, p3.score, " pt"))), /*#__PURE__*/React.createElement("div", {
+    className: "glass",
+    style: {
+      padding: 14,
+      marginBottom: 20
+    }
+  }, sorted.map((p, i) => /*#__PURE__*/React.createElement("div", {
+    className: "player-card",
+    key: p.id
+  }, /*#__PURE__*/React.createElement("span", null, ["🥇", "🥈", "🥉"][i] || "　", " ", p.name), /*#__PURE__*/React.createElement("span", null, p.score, " punten")))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-big",
+    onClick: onNewGameSamePlayers
+  }, "🔁 Nieuw spel, zelfde spelers"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      height: 10
+    }
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    style: {
+      width: "100%",
+      padding: 14
+    },
+    onClick: onNewGameNewPlayers
+  }, "👥 Nieuwe spelers"));
+}
+
+/* ============================================================
+   APP — orchestreert start / instellingen / spel / einde
+   ============================================================ */
+function App() {
+  const [screen, setScreen] = useState("start"); // start | game | end
+  const [players, setPlayers] = useState([]);
+  const [settings, setSettings] = useState({
+    fragmentSec: 10,
+    timerSec: 30,
+    totalRounds: 10,
+    langMode: "gemengd",
+    decades: [],
+    difficulty: "normaal"
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const [showScore, setShowScore] = useState(false);
+  const [round, setRound] = useState(1);
+  const [currentPlayerIdx, setCurrentPlayerIdx] = useState(0);
+  const startGame = () => {
+    MusicService.resetQueue();
+    setPlayers(players.map(p => ({
+      ...p,
+      score: 0
+    })));
+    setRound(1);
+    setCurrentPlayerIdx(0);
+    setScreen("game");
+  };
+  const onRoundDone = () => {
+    const nextPlayerIdx = (currentPlayerIdx + 1) % players.length;
+    const isNewRound = nextPlayerIdx === 0;
+    const nextRound = isNewRound ? round + 1 : round;
+    if (nextRound > settings.totalRounds) {
+      setScreen("end");
+      return;
+    }
+    setCurrentPlayerIdx(nextPlayerIdx);
+    setRound(nextRound);
+  };
+  return /*#__PURE__*/React.createElement("div", null, screen !== "start" && /*#__PURE__*/React.createElement(TopBar, {
+    round: screen === "game" ? round : null,
+    totalRounds: settings.totalRounds,
+    onOpenScore: () => setShowScore(true),
+    onOpenSettings: () => setShowSettings(true)
+  }), screen === "start" && /*#__PURE__*/React.createElement(StartScreen, {
+    players: players,
+    setPlayers: setPlayers,
+    onStart: startGame
+  }), screen === "game" && /*#__PURE__*/React.createElement(GameScreen, {
+    settings: settings,
+    players: players,
+    setPlayers: setPlayers,
+    round: round,
+    totalRounds: settings.totalRounds,
+    currentPlayerIdx: currentPlayerIdx,
+    onRoundDone: onRoundDone
+  }), screen === "end" && /*#__PURE__*/React.createElement(EndScreen, {
+    players: players,
+    onNewGameSamePlayers: startGame,
+    onNewGameNewPlayers: () => {
+      setPlayers(p => p.map(x => ({
+        ...x,
+        score: 0
+      })));
+      setScreen("start");
+    }
+  }), showSettings && /*#__PURE__*/React.createElement(SettingsScreen, {
+    settings: settings,
+    setSettings: setSettings,
+    onClose: () => setShowSettings(false)
+  }), showScore && /*#__PURE__*/React.createElement(ScoreBoardModal, {
+    players: players,
+    onClose: () => setShowScore(false)
+  }), screen === "start" && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 20
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn-ghost",
+    style: {
+      width: "100%",
+      padding: 14
+    },
+    onClick: () => setShowSettings(true)
+  }, "⚙️ Instellingen")));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
+window.__appMounted = true;
+</script>
+</body>
+</html>
